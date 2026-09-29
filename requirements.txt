@@ -1,0 +1,27 @@
+# Core Graph & Network Analysis
+networkx>=3.2.1
+numpy>=1.24.0
+pandas>=2.0.0
+scipy>=1.11.0
+
+# Deep Learning & ModernBERT Encoder
+torch>=2.2.0
+transformers>=4.40.0
+
+# Laya Typed Decision Engine
+laya>=0.1.0
+
+# API Gateway & Serving
+fastapi>=0.110.0
+uvicorn[standard]>=0.28.0
+pydantic>=2.6.0
+
+# Visualization & Interactive UI
+matplotlib>=3.8.0
+pyvis>=0.3.2
+streamlit>=1.32.0
+
+# Testing & Quality Assurance
+pytest>=8.0.0
+pytest-cov>=4.1.0
+ruff>=0.3.0

@@ -1,0 +1,6 @@
+event_id,timestamp,source_account,target_account,amount,payment_rail,device_id,ip_address,category,is_fraud,fraud_type,ring_id
+tx_000001,2026-09-29T09:00:15.120Z,acc_0012@okaxis,merchant_004@icici,450.00,UPI,dev_clean_0012,103.45.12.88,P2M,False,None,-1
+tx_000002,2026-09-29T09:02:40.850Z,acc_0140@okaxis,acc_0891@okaxis,1200.00,UPI,dev_clean_0140,103.88.91.14,P2P,False,None,-1
+tx_000003,2026-09-29T09:05:01.320Z,acc_0008@okaxis,acc_0451@okaxis,85000.00,UPI,dev_emulator_box_01,185.220.101.2,Circular_Laundering,True,Cyclic_Mule_Ring,1
+tx_000004,2026-09-29T09:08:12.770Z,acc_0451@okaxis,acc_0782@okaxis,83500.00,UPI,dev_emulator_box_01,185.220.101.2,Circular_Laundering,True,Cyclic_Mule_Ring,1
+tx_000005,2026-09-29T09:11:45.910Z,acc_0782@okaxis,acc_0008@okaxis,82000.00,UPI,dev_emulator_box_01,185.220.101.2,Circular_Laundering,True,Cyclic_Mule_Ring,1
