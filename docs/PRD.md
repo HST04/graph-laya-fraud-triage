@@ -28,7 +28,7 @@ While teams have attempted to leverage Generative Large Language Models (LLMs) t
 ### 1.4 The Solution
 **Graph-Augmented Real-Time Fraud Triage with Laya** introduces a high-throughput, two-stage triage pipeline:
 1. **Stage 1 (Graph Layer):** Ingests streaming transaction events into a dynamic heterogeneous graph, computing graph topological features (Louvain community detection, PageRank, betweenness centrality, and temporal cycle motifs) in real time.
-2. **Stage 2 (Laya Decision Layer):** Translates graph topology into a compact natural-language state representation and feeds it into **Laya**—an open-source (Apache 2.0) non-autoregressive decision model built on a ModernBERT encoder with typed decision heads (`choice`, `score`, `noul`). Laya resolves typed triage questions in a single forward pass (< 40ms on a T4 GPU) with strictly bounded outputs and mathematically calibrated probabilities ($ECE < 0.03$).
+2. **Stage 2 (Laya Decision Layer):** Translates graph topology into a compact natural-language state representation and feeds it into **Laya**—an open-source (Apache 2.0) non-autoregressive decision model built on ModernBERT-large and mmBERT-base encoders with typed decision heads (`choice`, `score`, `noul`). Using `laya.Router(preload=True)`, Laya resolves typed triage questions in a single forward pass (< 40ms on a T4 GPU, ~33ms) with strictly bounded outputs and mathematically calibrated probabilities ($ECE < 0.03$).
 
 ---
 
@@ -80,7 +80,7 @@ While teams have attempted to leverage Generative Large Language Models (LLMs) t
   - *Acceptance Criteria:* State serialization produces a structured JSON string under 250 tokens in $< 1\text{ms}$.
 
 ### Epic 3: Laya Non-Autoregressive Decision Evaluation
-- **User Story 3.1:** As a Risk Engine, I want Laya to evaluate a typed `choice` question (`{"Low", "Medium", "High", "Critical"}`) in a single forward pass so that the transaction can be triaged in sub-40ms without generative token lag.
+- **User Story 3.1:** As a Risk Engine, I want Laya (`Router(preload=True)`) to evaluate typed questions (`choice`, `score`, `noul`) using the official `instructions`-keyed schema in a single forward pass so that the transaction can be triaged in sub-40ms without generative token lag.
   - *Acceptance Criteria:* P95 inference latency on an NVIDIA T4 GPU is $< 35\text{ms}$; output probabilities sum strictly to 1.0; no free-form text tokens are generated.
 - **User Story 3.2:** As a Fraud Operations Lead, I want Laya's predicted confidence probabilities to be calibrated to an ECE $< 0.03$ so that routing thresholds (e.g., auto-freeze if $P(\text{Critical}) > 0.85$) are reliable and statistically valid.
   - *Acceptance Criteria:* Brier score $\le 0.12$ and ECE $\le 0.03$ across held-out test splits.
@@ -96,7 +96,7 @@ While teams have attempted to leverage Generative Large Language Models (LLMs) t
 ### In Scope
 1. **Heterogeneous Graph Construction:** Modeling User, Account, Device, Merchant, and IP entities with directed Transaction and Login edges.
 2. **Graph Metric Pipeline:** In-memory Louvain community clustering, PageRank, betweenness centrality, and directed cycle detection.
-3. **Laya Decision Model Integration:** Fine-tuning and deploying Laya (ModernBERT encoder + classification/score heads) on fraud scenarios.
+3. **Laya Decision Model Integration:** Deploying Laya Router/Agent (ModernBERT-large / mmBERT-base backbones + typed classification/score heads) on fraud scenarios with preloaded in-memory execution.
 4. **Calibrated Triage Routing:** Automated rule router mapping Laya decisions to actionable steps: Auto-Approve, Friction Step-Up, Manual Analyst Queue, or Account Freeze.
 5. **Benchmarking & Visualization:** Head-to-head empirical comparison against XGBoost and baseline GNNs; interactive graph visualization dashboard.
 

@@ -65,3 +65,19 @@ tmp/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# SQLite databases (audit trail — regenerated at runtime)
+*.db
+*.db-shm
+*.db-wal
+
+# AI agent internals (not relevant for reviewers)
+.agents/
+GEMINI.md
+graphify-out/
+
+# Rederive session state
+.rederive/
+
+# Slice working directories (dev artifacts, not shipped code)
+slice_*/

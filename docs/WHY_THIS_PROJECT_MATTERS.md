@@ -46,9 +46,9 @@ The prevailing trend in 2024–2026 is attempting to slap Generative LLMs (e.g.,
 ```
 
 ### Why Laya's Architecture is the Right Tool
-1. **ModernBERT Backbone:** Leverages modern architectural innovations—unpadded FlashAttention-2, 8192 context window, GeGLU activations, and rotary position embeddings (RoPE)—delivering 2.5x the throughput of legacy RoBERTa models.
-2. **Typed Decision Heads (`choice`, `score`, `noul`):** Instead of generating strings like `"I recommend flagging this..."` which must be brittlely parsed with regex, Laya projects the pooled sequence embedding directly into discrete classification logits.
-3. **Calibrated Probabilities:** Through proper scoring rule rewards (RLCD) and temperature scaling, Laya yields probabilities that fraud systems can statistically rely on for automated threshold routing.
+1. **ModernBERT & mmBERT Backbones:** Leverages modern architectural innovations—unpadded FlashAttention-2, rotary position embeddings (RoPE), GeGLU activations, and long-context capabilities (up to 8,192 tokens on `laya-multilingual`) across ModernBERT-large (421M params) and mmBERT-base (322M params), delivering high throughput and multilingual coverage (100+ languages) without generative decoder overhead.
+2. **Typed Decision Heads (`choice`, `score`, `noul`):** Instead of generating free-form strings like `"I recommend flagging this..."` that must be brittlely parsed with regex, Laya evaluates typed questions via an `instructions`-based schema in a single forward pass (< 35ms), projecting sequence representations directly into bounded decision logits.
+3. **Calibrated Probabilities (RLCD):** Trained with reinforcement learning against strictly proper scoring rules (RLCD) and post-hoc temperature scaling, Laya yields probabilities that fraud systems can statistically rely on for automated threshold routing ($ECE < 0.03$).
 
 ---
 

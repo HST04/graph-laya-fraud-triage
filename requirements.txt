@@ -9,7 +9,7 @@ torch>=2.2.0
 transformers>=4.40.0
 
 # Laya Typed Decision Engine
-laya>=0.1.0
+laya>=0.4.0
 
 # API Gateway & Serving
 fastapi>=0.110.0

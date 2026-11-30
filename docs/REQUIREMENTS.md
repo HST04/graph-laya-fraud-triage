@@ -34,15 +34,18 @@
 - **FR-3.3:** The state document length shall not exceed 350 tokens, ensuring ultra-fast encoding by ModernBERT.
 
 ### FR-4: Laya Non-Autoregressive Decision Evaluation
-- **FR-4.1:** The decision layer shall utilize the **Laya** decision engine (`convaiinnovations/laya-typed-decisions` or custom fine-tuned weights based on `ModernBERT`).
-- **FR-4.2:** The model shall evaluate typed questions in a single forward pass without autoregressive generation:
-  - **Question 1 (`choice`):** `"What is the fraud risk triage category for this account?"`  
-    *Allowed Choices:* `["Low", "Medium", "High", "Critical"]`.
-  - **Question 2 (`score`):** `"What is the operational urgency for manual investigation?"`  
-    *Allowed Range:* Ordinal scale `1` (minimal) to `5` (immediate escalation).
-  - **Question 3 (`noul`):** `"Should this account's outgoing transactions be temporarily frozen?"`  
-    *Allowed Choices:* `[True, False]`.
-- **FR-4.3:** Laya inference shall execute in $\le 20\text{ms}$ on an NVIDIA T4 GPU and $\le 45\text{ms}$ on an 8-core CPU via ONNX Runtime.
+- **FR-4.1:** The decision layer shall utilize the **Laya** decision engine via `laya.Router` (`from laya import Router`), supporting the checkpoint family:
+  - `convaiinnovations/laya-typed-decisions` (ModernBERT-large, 421M params, 1024 context tokens) for specialized decision tasks.
+  - `convaiinnovations/laya` (ModernBERT-large, 421M params, 512 context tokens) for general English text.
+  - `convaiinnovations/laya-multilingual` (mmBERT-base, 322M params, 1024–8192 context tokens) for 100+ languages with 2x faster forward passes.
+- **FR-4.2:** The model shall evaluate typed questions in a single forward pass without autoregressive generation, following the official `instructions`-keyed schema:
+  - **Question 1 (`choice`):** `instructions`: `"What is the fraud risk triage category for this account based on its graph topology and velocity?"`  
+    *Criteria Mapping:* `{"Low": "...", "Medium": "...", "High": "...", "Critical": "..."}`. Output: predicted label, confidence, and calibrated softmax probabilities.
+  - **Question 2 (`score`):** `instructions`: `"What is the operational urgency for manual investigation?"`  
+    *Criteria List:* Ordered levels `["Routine periodic review", "Standard queue (within 24 hours)", "Elevated queue (within 4 hours)", "High-priority queue (within 30 minutes)", "Emergency immediate intervention (within 5 minutes)"]`. Output: expected ordinal value $\mathbb{E}[S] \in [1.0, 5.0]$.
+  - **Question 3 (`noul`):** `instructions`: `"Should outgoing transfers from this account be provisionally frozen?"`  
+    *Output:* Calibrated probability $P(\text{true}) \in [0.0, 1.0]$.
+- **FR-4.3:** Laya inference shall execute in $\le 20\text{ms}$ on an NVIDIA T4 GPU and $\le 45\text{ms}$ on an 8-core CPU via ONNX Runtime (with optional INT8 dynamic quantization for ~2x CPU acceleration). Production servers shall use `Router(preload=True)` to guarantee zero cold-start delay.
 
 ### FR-5: Calibrated Probability & Threshold Routing Head
 - **FR-5.1:** Laya must output a softmax probability distribution over all choice options that strictly sums to 1.0.

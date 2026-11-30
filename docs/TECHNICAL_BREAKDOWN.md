@@ -172,11 +172,13 @@ Laya evaluates decisions over arbitrary structured state. For fraud triage, the 
 ```
 
 ### 3.4 Laya Typed Question Contract
+Laya expects questions formatted with the `instructions` field, discrete label-description dictionaries for `choice`, ordered level arrays for `score`, and simple statement propositions for `noul`:
+
 ```json
 {
   "fraud_risk_triage": {
-    "question": "What is the fraud risk triage category for this account based on its graph topology and velocity?",
     "type": "choice",
+    "instructions": "What is the fraud risk triage category for this account based on its graph topology and velocity?",
     "criteria": {
       "Low": "Legitimate behavior, solitary or typical merchant flow, low centrality, 0 cycles.",
       "Medium": "Elevated velocity or recent new device association, but no circular rings.",
@@ -185,23 +187,19 @@ Laya evaluates decisions over arbitrary structured state. For fraud triage, the 
     }
   },
   "manual_review_urgency": {
-    "question": "What is the operational urgency for manual investigation?",
     "type": "score",
-    "criteria": {
-      "1": "Routine periodic review.",
-      "2": "Standard queue (within 24 hours).",
-      "3": "Elevated queue (within 4 hours).",
-      "4": "High-priority queue (within 30 minutes).",
-      "5": "Emergency immediate intervention (within 5 minutes)."
-    }
+    "instructions": "What is the operational urgency for manual investigation?",
+    "criteria": [
+      "Routine periodic review",
+      "Standard queue (within 24 hours)",
+      "Elevated queue (within 4 hours)",
+      "High-priority queue (within 30 minutes)",
+      "Emergency immediate intervention (within 5 minutes)"
+    ]
   },
   "freeze_account": {
-    "question": "Should outgoing transfers from this account be provisionally frozen?",
     "type": "noul",
-    "criteria": {
-      "true": "High or critical probability of imminent fund siphoning.",
-      "false": "Low or medium risk; sufficient to monitor or apply step-up auth."
-    }
+    "instructions": "Should outgoing transfers from this account be provisionally frozen?"
   }
 }
 ```
@@ -220,30 +218,59 @@ Laya evaluates decisions over arbitrary structured state. For fraud triage, the 
 | **Hallucination Risk** | High (Can invent transaction IDs, false policies) | **Zero (Mathematically impossible)** |
 | **Calibration (ECE)** | High ($ECE > 0.18$); overconfident / uncalibrated | **Low ($ECE < 0.03$)**; calibrated via proper scoring |
 | **Cost per 100k queries**| \$15.00 – \$80.00 | **\$0.10 – \$1.20** (Commodity GPU / CPU ONNX) |
-| **Deployment Footprint** | 8GB – 16GB VRAM minimum for quantized models | **~600MB VRAM** (ModernBERT base is 149M params) |
+| **Deployment Footprint** | 8GB – 16GB VRAM minimum for quantized models | **~700MB–1.5GB VRAM** (ModernBERT-large 421M / mmBERT-base 322M) or **<300MB RAM** (ONNX INT8) |
 
-### 4.2 Mathematical Architecture of Laya Heads
+### 4.2 Architectural Foundations & Checkpoint Family
 
-#### 1. ModernBERT Encoder
-Laya utilizes `ModernBERT-base` (149M parameters, 8192 context length, unpadded FlashAttention-2, GeGLU activations). Given the serialized state tokens $X = (x_1, \dots, x_N)$ and question tokens $Q = (q_1, \dots, q_M)$:
-$$H = \text{ModernBERT}([CLS] \circ Q \circ [SEP] \circ X) \in \mathbb{R}^{(N+M+2) \times d}$$
-Let $h_{[CLS]} = H_0 \in \mathbb{R}^d$ be the pooled sequence embedding.
+Laya provides a high-efficiency System 1 decision engine composed of pre-trained transformer backbones paired with discrete discriminative classification and regression heads trained with reinforcement learning against strictly proper scoring rules (RLCD).
 
-#### 2. Choice Decision Head
-For a choice question with options $\mathcal{C} = \{c_1, \dots, c_K\}$:
+#### 1. Official Checkpoint Architecture Matrix
+
+| Checkpoint Identifier | Encoder Backbone | Parameter Count | Context Window | Target Use Case & Characteristics |
+| :--- | :--- | :--- | :--- | :--- |
+| **`laya`** | `ModernBERT-large` | 421M | 512 tokens | High-precision English inference; rotary embeddings (RoPE), GeGLU, unpadded FlashAttention-2. |
+| **`laya-multilingual`** | `mmBERT-base` | 322M | 1,024 tokens (expandable to 8,192 with `max_len=8192`) | 100+ languages; 2x faster forward passes; resilient script detection across Latin and non-Latin texts. |
+| **`laya-typed-decisions`** | `ModernBERT-large` | 421M | 1,024 tokens | Specialized fine-tuning on structured decision workflows (0.766 accuracy vs. 0.362 base zero-shot). |
+
+#### 2. The `Router` Dispatch Architecture
+Rather than requiring manual checkpoint selection, Laya features a unified `Router` (`from laya import Router`):
+- **Microsecond Language & Script Detection:** Identifies text language and script in $<0.5\text{ms}$ in pure Python prior to any neural forward pass.
+- **Precedence & Default Routing:** By default (v0.4.0+), ambiguous or non-English text routes to `multilingual`, while verified English routes to `english`. Pinned models can be set via `model="typed-decisions"` or `Router(default="english")`.
+- **Preload & Memory Management:** The default LRU resident cache keeps two checkpoints hot (`max_loaded=2`). For production sub-35ms routing, `Router(preload=True)` loads configured checkpoints in memory at startup, entirely eliminating cold-start latency.
+- **Heterogeneous Routed Batches:** `Router.predict_batch(requests, batch_size=8, sort_by_length=True)` groups requests by checkpoint and question schema so states share forward passes, with `--sort-by-length` grouping similarly sized states to deliver up to **1.77x to 2.15x throughput speedups**.
+
+#### 3. Execution Backends & Quantized Acceleration
+- **Automatic Device Resolution:** Probes device hierarchy automatically: $\text{CUDA} \to \text{MPS} \to \text{XPU} \to \text{CPU}$.
+- **Mixed Precision:** Automatic FP16/BF16 autocast on CUDA; FP32 on CPU and MPS.
+- **TileLang GPU Fast Path:** Optional `fast=True` or `backend="tilelang"` replaces encoder/head forwards with TileLang kernels.
+- **CUDA Graphs:** Compiled execution with `compile_mode="reduce-overhead"` captures repetitive forward pass computation graphs.
+- **ONNX Runtime & INT8 Dynamic Quantization:** Via `laya[onnx]` and `ONNXAgent`, supporting dynamic weight-only INT8 quantization (`laya.int8.onnx`) for **~2x CPU speedups** and **1.4x–2.8x memory footprint reduction**.
+
+#### 4. Mathematical Architecture of Decision Heads
+
+##### Sequence Representation
+Given serialized state tokens $X = (x_1, \dots, x_N)$ and question instruction tokens $Q = (q_1, \dots, q_M)$:
+$$H = \text{Encoder}([CLS] \circ Q \circ [SEP] \circ X) \in \mathbb{R}^{(N+M+2) \times d}$$
+Let $h_{[CLS]} = H_0 \in \mathbb{R}^d$ denote the pooled sequence embedding.
+
+##### Choice Decision Head
+For a choice question with discrete criteria options $\mathcal{C} = \{c_1, \dots, c_K\}$:
 $$z_k = w_k^T \text{GELU}(W_{\text{proj}} h_{[CLS]} + b_{\text{proj}}) + b_k$$
 $$P(y = c_k \mid X, Q) = \frac{\exp(z_k / T)}{\sum_{j=1}^K \exp(z_j / T)}$$
-where $T$ is the learned calibration temperature.
+where $T$ represents the post-hoc learned calibration temperature.
 
-#### 3. Score Decision Head (Ordinal Expectation)
-For ordinal scores $s \in \{1, \dots, S\}$:
+##### Score Decision Head (Ordinal Expectation)
+For ordinal urgency scores over discrete levels $s \in \{1, \dots, S\}$:
 $$p_s = \text{Softmax}(W_{\text{score}} h_{[CLS]})_s$$
 $$\mathbb{E}[S] = \sum_{s=1}^S s \cdot p_s$$
 
-#### 4. Post-Hoc Calibration & Expected Calibration Error (ECE)
-To ensure that a confidence of 0.85 means the event occurs 85% of the time, predictions are binned into $M$ equal-width intervals $B_m$:
+##### Noul Head (Calibrated Binary Proposition)
+For a yes/no statement check (e.g., `freeze_account`), the noul head outputs a calibrated probability $P(\text{true}) \in [0.0, 1.0]$.
+
+##### Post-Hoc Calibration & Expected Calibration Error (ECE)
+Trained with RLCD (Reinforcement Learning with strictly proper scoring rules) and temperature scaling:
 $$\text{ECE} = \sum_{m=1}^M \frac{|B_m|}{N} \left| \text{acc}(B_m) - \text{conf}(B_m) \right|$$
-The temperature parameter $T^*$ is optimized on a held-out validation set using negative log-likelihood (NLL):
+The temperature parameter $T^*$ is optimized on validation sets using negative log-likelihood (NLL):
 $$T^* = \arg\min_T - \sum_{i=1}^{N_{\text{val}}} \log \left( \frac{\exp(z_{i, y_i} / T)}{\sum_j \exp(z_{i, j} / T)} \right)$$
 
 ---
@@ -260,14 +287,16 @@ import time
 import json
 import networkx as nx
 import numpy as np
-import laya
+from laya import Router
 
 class GraphLayaTriagePipeline:
-    def __init__(self, model_checkpoint: str = "convaiinnovations/laya-typed-decisions"):
+    def __init__(self, model_checkpoint: str = "convaiinnovations/laya-typed-decisions", preload: bool = True):
         # Initialize in-memory directed graph
         self.G = nx.DiGraph()
-        # Load Laya decision agent (GPU if available)
-        self.agent = laya.Agent(model_checkpoint, device="cuda" if laya.cuda_is_available() else "cpu")
+        # Initialize Laya Router with preloaded checkpoints for sub-35ms routing
+        # Hardware auto-detection: CUDA -> MPS -> XPU -> CPU
+        self.router = Router(preload=preload)
+        self.default_model = "typed-decisions"
         
     def ingest_transaction(self, event: dict):
         """Dynamic edge addition with sliding-window metadata."""
@@ -338,32 +367,47 @@ class GraphLayaTriagePipeline:
             "alert": "High velocity burst with potential circular flow" if graph_feats.get("cycles_detected", 0) > 0 else "Normal flow"
         }
         
-        # Stage 3: Laya Typed Evaluation
+        # Stage 3: Laya Typed Evaluation (matching official Laya question schema)
         questions = {
             "triage_decision": {
-                "question": "What is the fraud risk triage category for this account?",
                 "type": "choice",
+                "instructions": "What is the fraud risk triage category for this account based on its graph topology?",
                 "criteria": {
                     "Low": "Legitimate user behavior; normal graph topology.",
                     "Medium": "Mild anomalies; standard verification required.",
                     "High": "Connected to suspected mule cluster; manual triage required.",
                     "Critical": "Active member of circular fraud ring; immediate intervention."
                 }
+            },
+            "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this manual investigation?",
+                "criteria": ["not urgent", "routine queue", "elevated", "urgent", "emergency freeze"]
+            },
+            "freeze_account": {
+                "type": "noul",
+                "instructions": "Should outgoing transfers from this account be provisionally frozen?"
             }
         }
         
         t_model_start = time.perf_counter()
-        result = self.agent.predict(state, questions)
+        result = self.router.predict(state, questions, model=self.default_model)
         t_model = (time.perf_counter() - t_model_start) * 1000
         total_time = (time.perf_counter() - t0) * 1000
         
         decision = result["answers"]["triage_decision"]["choice"]
         probs = result["answers"]["triage_decision"]["probabilities"]
+        urgency = result["answers"]["urgency"]["score"]
+        freeze_p = result["answers"]["freeze_account"]["noul"]
+        routed_model = result["routing"]["model"]
         
         return {
             "account_id": account_id,
             "decision": decision,
             "probabilities": probs,
+            "urgency_score": urgency,
+            "freeze_p": freeze_p,
+            "routed_model": routed_model,
             "latency": {
                 "graph_ms": round(t_graph, 2),
                 "model_ms": round(t_model, 2),
